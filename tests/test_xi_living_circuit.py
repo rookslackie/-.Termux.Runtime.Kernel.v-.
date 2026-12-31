@@ -461,7 +461,7 @@ class HTTPTests(unittest.TestCase):
             healthy = json.load(response)
         self.assertIs(healthy["ok"], True)
         self.assertIs(healthy["worker_alive"], True)
-        with patch.object(self.bench, "_claim", side_effect=OSError("disk full")), patch("threading.excepthook"):
+        with patch.object(self.bench, "_claim", side_effect=SystemExit):
             self.bench._wake.set()
             self.bench._worker.join(5)
         with self.assertRaises(HTTPError) as context:
