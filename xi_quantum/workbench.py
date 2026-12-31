@@ -10,6 +10,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 import fcntl
 import json
+import logging
 from pathlib import Path
 import sqlite3
 import threading
@@ -200,7 +201,8 @@ class Workbench:
     def _claim(self):
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT id FROM jobs WHERE state='queued' ORDER BY created_at LIMIT 1").fetchone()
+            # One worker owns this home, so a job still 'running' here was left by a failed update.
+            row = db.execute("SELECT id FROM jobs WHERE state IN ('queued','running') ORDER BY created_at LIMIT 1").fetchone()
             if row is None:
                 return None
             db.execute("UPDATE jobs SET state='running',updated_at=? WHERE id=?", (now(), row[0]))
@@ -249,12 +251,16 @@ class Workbench:
 
     def _loop(self):
         while not self._stop.is_set():
-            job_id = self._claim()
-            if job_id is None:
-                self._wake.wait(.25)
-                self._wake.clear()
-            else:
-                self._execute_job(job_id)
+            try:
+                job_id = self._claim()
+                if job_id is None:
+                    self._wake.wait(.25)
+                    self._wake.clear()
+                else:
+                    self._execute_job(job_id)
+            except Exception:
+                logging.getLogger(__name__).exception("Living Circuit worker error; retrying")
+                self._stop.wait(1)
 
     def identity(self):
         return Identity.load_or_create(self.home / "identity.secret.json")

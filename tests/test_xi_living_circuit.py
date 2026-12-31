@@ -6,6 +6,7 @@ import math
 import os
 from pathlib import Path
 import select
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -391,6 +392,39 @@ threading.Event().wait(30)
         self.assertIn("phase", failure["error"])
         good = bench.submit(encode(program()).decode())
         self.assertEqual(wait_job(bench, good["id"])["state"], "completed")
+
+    def test_worker_survives_a_database_error_while_claiming(self):
+        bench = Workbench(self.home, start_worker=False)
+        self.addCleanup(bench.close)
+        job = bench.submit(encode(program()).decode())
+        claim, failures = bench._claim, iter([True])
+
+        def flaky():
+            if next(failures, False):
+                raise sqlite3.OperationalError("database is locked")
+            return claim()
+
+        with patch.object(bench, "_claim", side_effect=flaky), self.assertLogs("xi_quantum.workbench", "ERROR"):
+            bench.start()
+            result = wait_job(bench, job["id"])
+        self.assertEqual(result["state"], "completed")
+
+    def test_job_is_recovered_when_its_final_state_cannot_be_saved(self):
+        bench = Workbench(self.home, start_worker=False)
+        self.addCleanup(bench.close)
+        job = bench.submit(encode(program()).decode())
+        finish, failures = bench._finish, iter([True, True])
+
+        def flaky(*args, **kwargs):
+            if next(failures, False):
+                raise sqlite3.OperationalError("database is locked")
+            finish(*args, **kwargs)
+
+        with patch.object(bench, "_finish", side_effect=flaky), self.assertLogs("xi_quantum.workbench", "ERROR"):
+            bench.start()
+            result = wait_job(bench, job["id"])
+        self.assertEqual(result["state"], "completed")
+        self.assertTrue(bench._worker.is_alive())
 
     def test_encrypted_export_restores_exact_source_and_checkpoint(self):
         sender = Workbench(self.home/"sender")
