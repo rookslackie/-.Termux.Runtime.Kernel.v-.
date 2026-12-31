@@ -197,6 +197,9 @@ class Workbench:
             self._worker = threading.Thread(target=self._loop, daemon=True, name="xi-living-circuit")
             self._worker.start()
 
+    def worker_alive(self):
+        return self._worker is not None and self._worker.is_alive()
+
     def _claim(self):
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
