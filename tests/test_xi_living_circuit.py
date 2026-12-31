@@ -454,6 +454,24 @@ class HTTPTests(unittest.TestCase):
         self.assertGreater(len(self.client.events(job["id"])["events"]), 2)
         self.assertEqual(self.client.request(f"/jobs/{job['id']}/source")["source"], source)
 
+    def test_health_reports_a_dead_worker(self):
+        url = f"http://127.0.0.1:{self.server.server_port}/health"
+        with urlopen(url, timeout=5) as response:
+            self.assertEqual(response.status, 200)
+            healthy = json.load(response)
+        self.assertIs(healthy["ok"], True)
+        self.assertIs(healthy["worker_alive"], True)
+        with patch.object(self.bench, "_claim", side_effect=OSError("disk full")), patch("threading.excepthook"):
+            self.bench._wake.set()
+            self.bench._worker.join(5)
+        with self.assertRaises(HTTPError) as context:
+            urlopen(url, timeout=5)
+        with context.exception as response:
+            self.assertEqual(response.code, 503)
+            unhealthy = json.load(response)
+        self.assertIs(unhealthy["ok"], False)
+        self.assertIs(unhealthy["worker_alive"], False)
+
     def test_auth_public_catalogue_bad_json_and_explicit_cors(self):
         anonymous = LivingCircuitClient(self.client.base_url)
         self.assertIn("VQE", [op["operator"] for op in anonymous.capabilities()["operators"]])

@@ -143,7 +143,9 @@ def make_server(workbench, *, host="127.0.0.1", port=7476, token=None, allowed_o
                 parsed = urlsplit(self.path)
                 path = parsed.path
                 if method == "GET" and path == "/health":
-                    self._reply(200, {"ok": True, "engine": "Xi Living Circuit", "version": __version__})
+                    alive = workbench.worker_alive()
+                    self._reply(200 if alive else 503, {"ok": alive, "engine": "Xi Living Circuit",
+                        "version": __version__, "worker_alive": alive})
                     return
                 if not path.startswith(BASE + "/"):
                     self._reply(404, {"error": "Unknown route"})
